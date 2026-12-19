@@ -153,6 +153,16 @@ struct LunaNativeProviderTests {
                                         ],
                                     ],
                                 ],
+                                [
+                                    "type": "PLAYLIST_BUTTON",
+                                    "presentationData": "{\"inPlaylist\":true,\"addToPlaylistText\":\"Add to Favourites\",\"removeFromPlaylistText\":\"Remove from Favourites\",\"gameId\":\"amzn1.luna.product.test-1\"}",
+                                    "actions": [
+                                        [
+                                            "payload": "{\"gameId\":\"amzn1.luna.product.test-1\",\"productStage\":\"Release\"}",
+                                            "target": "PLAYLIST",
+                                        ],
+                                    ],
+                                ],
                             ],
                         ],
                         [
@@ -183,6 +193,79 @@ struct LunaNativeProviderTests {
         #expect(detail.playToken == "tok-xyz")
         #expect(detail.buildId == "build-1")
         #expect(detail.trailerURL?.absoluteString == "https://m.media-amazon.com/images/I/detail-trailer.mp4")
+        #expect(detail.isFavorited)
+        #expect(detail.playlistProductId == "amzn1.luna.product.test-1")
+        #expect(detail.addToFavoritesText == "Add to Favourites")
+        #expect(detail.removeFromFavoritesText == "Remove from Favourites")
+    }
+
+    @Test("Add and remove favorites call /addToList and /removeFromList")
+    func favoritesToggleEndpoints() async throws {
+        final class RequestRecorder: @unchecked Sendable {
+            private let lock = NSLock()
+            private var recorded: [(path: String, method: String?, productId: String?, timeout: Int?)] = []
+
+            func record(path: String, method: String?, productId: String?, timeout: Int?) {
+                lock.lock()
+                recorded.append((path, method, productId, timeout))
+                lock.unlock()
+            }
+
+            func snapshot() -> [(path: String, method: String?, productId: String?, timeout: Int?)] {
+                lock.lock()
+                defer { lock.unlock() }
+                return recorded
+            }
+        }
+
+        let recorder = RequestRecorder()
+        let transport = MockLunaHTTPTransport { request in
+            let url = request.url!
+            let body = request.httpBody
+                .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            recorder.record(
+                path: url.path,
+                method: request.httpMethod,
+                productId: body?["productId"] as? String,
+                timeout: body?["timeout"] as? Int
+            )
+            if url.path == "/addToList" || url.path == "/removeFromList" {
+                return (Data("{}".utf8), makeHTTPResponse(url: url, statusCode: 200))
+            }
+            return (Data(), makeHTTPResponse(url: url, statusCode: 404))
+        }
+
+        let session = LunaTokenSession(
+            accessToken: "Atza|test-access",
+            refreshToken: "Atzr|test-refresh",
+            expiresAt: Date().addingTimeInterval(3600),
+            deviceSerial: "0000111122223333",
+            profileToken: "prof-token",
+            profileId: "prof-id",
+            profileName: "Player",
+            clientProxyURLString: "https://proxy-prod.eu-west-1.tempo.digital.a2z.com",
+            marketplaceId: "A1F83G8C2ARO7P",
+            countryOfResidence: "GB",
+            locale: "en_GB",
+            tdi: "tdi-123",
+            supportedRegions: []
+        )
+
+        let client = LunaCatalogClient(transport: transport)
+        let productId = "amzn1.luna.product.53d2e47a-ff65-4568-867a-969f30cae9cd"
+        try await client.addToFavorites(session: session, productId: productId)
+        try await client.removeFromFavorites(session: session, productId: productId)
+
+        let requests = recorder.snapshot()
+        #expect(requests.count == 2)
+        #expect(requests[0].path == "/addToList")
+        #expect(requests[0].method == "POST")
+        #expect(requests[0].productId == productId)
+        #expect(requests[0].timeout == 10000)
+        #expect(requests[1].path == "/removeFromList")
+        #expect(requests[1].method == "POST")
+        #expect(requests[1].productId == productId)
+        #expect(requests[1].timeout == 10000)
     }
 
     @Test("Control channel Protobuf ping/pong and feature flags")

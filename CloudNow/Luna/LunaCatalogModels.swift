@@ -85,6 +85,10 @@ nonisolated struct LunaGameDetail: Equatable, Sendable {
     let buildId: String?
     let playToken: String?
     let supportedInputTypes: [String]
+    var isFavorited: Bool
+    let playlistProductId: String?
+    let addToFavoritesText: String?
+    let removeFromFavoritesText: String?
 
     var isPlayable: Bool {
         guard let playToken, !playToken.isEmpty else { return false }

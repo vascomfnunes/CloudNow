@@ -40,7 +40,53 @@ nonisolated struct LunaCatalogClient: Sendable {
         return Self.parseGameDetail(from: json, fallbackGame: game)
     }
 
+    func addToFavorites(
+        session: LunaTokenSession,
+        productId: String
+    ) async throws {
+        try await updateList(session: session, path: "/addToList", productId: productId)
+    }
+
+    func removeFromFavorites(
+        session: LunaTokenSession,
+        productId: String
+    ) async throws {
+        try await updateList(session: session, path: "/removeFromList", productId: productId)
+    }
+
     // MARK: - Networking
+
+    private func updateList(
+        session: LunaTokenSession,
+        path: String,
+        productId: String
+    ) async throws {
+        guard let proxyURL = session.clientProxyURL else {
+            throw LunaServiceError.invalidEndpoint("missing clientProxyURL")
+        }
+        let url = proxyURL.appending(path: path)
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 15
+        for (key, value) in session.proxyHeaders() {
+            request.setValue(value, forHTTPHeaderField: key)
+        }
+        let body: [String: Any] = [
+            "timeout": 10000,
+            "productId": productId,
+        ]
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (_, response) = try await transport.data(
+            for: request,
+            maximumResponseSize: Self.maxResponseBytes
+        )
+        guard let http = response as? HTTPURLResponse else {
+            throw LunaServiceError.invalidResponse("non-HTTP \(path) response")
+        }
+        guard (200 ... 299).contains(http.statusCode) else {
+            throw LunaServiceError.httpStatus(http.statusCode, path)
+        }
+    }
 
     private func fetchPage(
         session: LunaTokenSession,
@@ -241,6 +287,10 @@ nonisolated struct LunaCatalogClient: Sendable {
         var buildId: String?
         var playToken: String?
         var supportedInputTypes: [String] = []
+        var isFavorited = false
+        var playlistProductId: String?
+        var addToFavoritesText: String?
+        var removeFromFavoritesText: String?
 
         if let groups = json["pageMemberGroups"] as? [String: Any],
            let main = groups["mainContent"] as? [String: Any],
@@ -294,25 +344,49 @@ nonisolated struct LunaCatalogClient: Sendable {
                     }
                 } else if type == "PRODUCT_DETAIL_BUTTON_CAROUSEL" {
                     for child in widget["widgets"] as? [[String: Any]] ?? [] {
-                        guard (child["type"] as? String) == "PRODUCT_DETAIL_PRIMARY_BUTTON" else { continue }
-                        if let cpd = decodeJSONObject(child["presentationData"]),
-                           let label = cpd["primaryText"] as? String, !label.isEmpty
-                        {
-                            primaryButtonText = label
-                        }
-                        for action in child["actions"] as? [[String: Any]] ?? [] {
-                            if let payload = decodeJSONObject(action["payload"]) {
-                                if let a = payload["asin"] as? String, !a.isEmpty {
-                                    asin = a
+                        let childType = (child["type"] as? String) ?? ""
+                        if childType == "PRODUCT_DETAIL_PRIMARY_BUTTON" {
+                            if let cpd = decodeJSONObject(child["presentationData"]),
+                               let label = cpd["primaryText"] as? String, !label.isEmpty
+                            {
+                                primaryButtonText = label
+                            }
+                            for action in child["actions"] as? [[String: Any]] ?? [] {
+                                if let payload = decodeJSONObject(action["payload"]) {
+                                    if let a = payload["asin"] as? String, !a.isEmpty {
+                                        asin = a
+                                    }
+                                    if let b = payload["buildId"] as? String, !b.isEmpty {
+                                        buildId = b
+                                    }
+                                    if let pt = payload["playToken"] as? String, !pt.isEmpty {
+                                        playToken = pt
+                                    }
+                                    if let inputs = payload["supportedInputTypes"] as? [String] {
+                                        supportedInputTypes = inputs
+                                    }
                                 }
-                                if let b = payload["buildId"] as? String, !b.isEmpty {
-                                    buildId = b
+                            }
+                        } else if childType == "PLAYLIST_BUTTON" {
+                            if let cpd = decodeJSONObject(child["presentationData"]) {
+                                if let inPlaylist = cpd["inPlaylist"] as? Bool {
+                                    isFavorited = inPlaylist
                                 }
-                                if let pt = payload["playToken"] as? String, !pt.isEmpty {
-                                    playToken = pt
+                                if let addText = cpd["addToPlaylistText"] as? String, !addText.isEmpty {
+                                    addToFavoritesText = addText
                                 }
-                                if let inputs = payload["supportedInputTypes"] as? [String] {
-                                    supportedInputTypes = inputs
+                                if let removeText = cpd["removeFromPlaylistText"] as? String, !removeText.isEmpty {
+                                    removeFromFavoritesText = removeText
+                                }
+                                if let pid = cpd["gameId"] as? String, !pid.isEmpty {
+                                    playlistProductId = pid
+                                }
+                            }
+                            for action in child["actions"] as? [[String: Any]] ?? [] {
+                                if let payload = decodeJSONObject(action["payload"]),
+                                   let pid = payload["gameId"] as? String, !pid.isEmpty
+                                {
+                                    playlistProductId = pid
                                 }
                             }
                         }
@@ -359,7 +433,11 @@ nonisolated struct LunaCatalogClient: Sendable {
             asin: asin,
             buildId: buildId,
             playToken: playToken,
-            supportedInputTypes: supportedInputTypes
+            supportedInputTypes: supportedInputTypes,
+            isFavorited: isFavorited,
+            playlistProductId: playlistProductId,
+            addToFavoritesText: addToFavoritesText,
+            removeFromFavoritesText: removeFromFavoritesText
         )
     }
 

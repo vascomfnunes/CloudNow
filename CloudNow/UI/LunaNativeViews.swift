@@ -171,7 +171,9 @@ private struct LunaNativeLibraryView: View {
                 .padding(.top, 36)
             }
             .navigationDestination(item: $selectedGame) { game in
-                LunaGameDetailView(game: game)
+                LunaGameDetailView(game: game) {
+                    Task { await refreshAfterFavoriteChange() }
+                }
             }
         }
         .task {
@@ -358,7 +360,10 @@ private struct LunaNativeLibraryView: View {
     }
 
     private func refresh(force: Bool) async {
-        let tab = selectedTab
+        await refresh(tab: selectedTab, force: force)
+    }
+
+    private func refresh(tab: SectionTab, force: Bool) async {
         guard !loadingTabs.contains(tab) || force else { return }
         loadingTabs.insert(tab)
         errorMessages[tab] = nil
@@ -383,6 +388,15 @@ private struct LunaNativeLibraryView: View {
             await LunaCatalogCache.shared.save(snapshot, for: tab.rawValue)
         } catch {
             errorMessages[tab] = error.localizedDescription
+        }
+    }
+
+    private func refreshAfterFavoriteChange() async {
+        let tabsToRefresh: [SectionTab] = [.myStuff, .home].filter {
+            snapshots[$0] != nil || selectedTab == $0
+        }
+        for tab in tabsToRefresh {
+            await refresh(tab: tab, force: true)
         }
     }
 }
@@ -447,10 +461,12 @@ private struct LunaGameCardView: View {
 
 private struct LunaGameDetailView: View {
     let game: LunaCatalogGame
+    var onFavoritesChanged: (() -> Void)?
 
     @Environment(LunaAuthManager.self) private var lunaAuthManager
     @State private var detail: LunaGameDetail?
     @State private var isLoading = true
+    @State private var isUpdatingFavorite = false
     @State private var errorMessage: String?
     @State private var presentedCover: DetailCover?
 
@@ -569,6 +585,24 @@ private struct LunaGameDetailView: View {
                             .tint(.purple)
                             .disabled(!detail.isPlayable)
 
+                            Button {
+                                Task { await toggleFavorite() }
+                            } label: {
+                                if isUpdatingFavorite {
+                                    ProgressView()
+                                } else {
+                                    Label(
+                                        detail.isFavorited
+                                            ? (detail.removeFromFavoritesText ?? L10n.text("remove_from_favorites"))
+                                            : (detail.addToFavoritesText ?? L10n.text("add_to_favorites")),
+                                        systemImage: detail.isFavorited ? "star.fill" : "star"
+                                    )
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(isUpdatingFavorite)
+                            .accessibilityIdentifier("luna-game.favorite.\(detail.gameId)")
+
                             if let trailerURL = detail.trailerURL {
                                 Button {
                                     presentedCover = .trailer(trailerURL)
@@ -637,6 +671,29 @@ private struct LunaGameDetailView: View {
         do {
             let session = try await lunaAuthManager.ensureValidSession()
             presentedCover = .stream(detail, session)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func toggleFavorite() async {
+        guard var current = detail, !isUpdatingFavorite else { return }
+        isUpdatingFavorite = true
+        errorMessage = nil
+        defer { isUpdatingFavorite = false }
+
+        let targetFavorite = !current.isFavorited
+        let productId = current.playlistProductId ?? current.gameId
+        do {
+            let session = try await lunaAuthManager.ensureValidSession()
+            if targetFavorite {
+                try await catalogClient.addToFavorites(session: session, productId: productId)
+            } else {
+                try await catalogClient.removeFromFavorites(session: session, productId: productId)
+            }
+            current.isFavorited = targetFavorite
+            detail = current
+            onFavoritesChanged?()
         } catch {
             errorMessage = error.localizedDescription
         }
