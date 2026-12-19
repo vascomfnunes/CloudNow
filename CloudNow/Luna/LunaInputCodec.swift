@@ -32,6 +32,19 @@ nonisolated enum LunaInputCodec {
         let thumbRX: UInt32
         let thumbRY: UInt32
 
+        static func neutral(deviceId: UInt32 = 0) -> GamepadSnapshot {
+            GamepadSnapshot(
+                deviceId: deviceId,
+                buttonsMask: 0,
+                leftTrigger: 0,
+                rightTrigger: 0,
+                thumbLX: 32767,
+                thumbLY: 32767,
+                thumbRX: 32767,
+                thumbRY: 32767
+            )
+        }
+
         static func from(_ pad: LunaGamepad, deviceId: UInt32 = 0) -> GamepadSnapshot {
             var mask: UInt32 = 0
             for (index, pressed) in pad.pressed.enumerated() where pressed {

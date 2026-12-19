@@ -1,3 +1,4 @@
+import AVFoundation
 @testable import CloudNow
 import Foundation
 import Testing
@@ -323,5 +324,63 @@ struct LunaNativeProviderTests {
 
         let rumble = LunaInputCodec.decodeRumbleFeedback(from: frame)
         #expect(rumble == LunaInputCodec.RumbleFeedback(deviceId: 0, leftMotor: 200, rightMotor: 100))
+    }
+
+    @Test("Video surface input routing disables controller UI navigation only during active gameplay")
+    func videoSurfaceInputRouting() {
+        let connecting = LunaVideoSurfaceInputRouting.resolve(isStreaming: false, showsOverlay: false)
+        #expect(connecting.controllerUserInteractionEnabled == true)
+        #expect(connecting.consumesRemoteMenuPresses == false)
+
+        let activeGameplay = LunaVideoSurfaceInputRouting.resolve(isStreaming: true, showsOverlay: false)
+        #expect(activeGameplay.controllerUserInteractionEnabled == false)
+        #expect(activeGameplay.consumesRemoteMenuPresses == true)
+
+        let pauseOverlay = LunaVideoSurfaceInputRouting.resolve(isStreaming: true, showsOverlay: true)
+        #expect(pauseOverlay.controllerUserInteractionEnabled == true)
+        #expect(pauseOverlay.consumesRemoteMenuPresses == true)
+
+        let failedWithStaleOverlay = LunaVideoSurfaceInputRouting.resolve(isStreaming: false, showsOverlay: true)
+        #expect(failedWithStaleOverlay.controllerUserInteractionEnabled == true)
+        #expect(failedWithStaleOverlay.consumesRemoteMenuPresses == false)
+    }
+
+    @Test("LunaStreamingViewController toggles controllerUserInteractionEnabled across gameplay and overlay")
+    @MainActor
+    func streamingViewControllerTogglesControllerInteraction() {
+        let layer = AVSampleBufferDisplayLayer()
+        let controller = LunaStreamingViewController(displayLayer: layer)
+        controller.loadViewIfNeeded()
+        let coordinator = LunaVideoLayerView.Coordinator()
+
+        coordinator.applyRouting(to: controller, isStreaming: false, showsOverlay: false)
+        #expect(controller.controllerUserInteractionEnabled == true)
+        #expect(controller.videoHostView.consumesRemoteMenuPresses == false)
+
+        coordinator.applyRouting(to: controller, isStreaming: true, showsOverlay: false)
+        #expect(controller.controllerUserInteractionEnabled == false)
+        #expect(controller.videoHostView.consumesRemoteMenuPresses == true)
+        #expect(controller.videoHostView.shouldBecomeFirstResponderOnWindowAttach == true)
+
+        coordinator.applyRouting(to: controller, isStreaming: true, showsOverlay: true)
+        #expect(controller.controllerUserInteractionEnabled == true)
+        #expect(controller.videoHostView.consumesRemoteMenuPresses == true)
+        #expect(controller.videoHostView.shouldBecomeFirstResponderOnWindowAttach == false)
+
+        coordinator.applyRouting(to: controller, isStreaming: true, showsOverlay: false)
+        #expect(controller.controllerUserInteractionEnabled == false)
+        #expect(controller.videoHostView.shouldBecomeFirstResponderOnWindowAttach == true)
+    }
+
+    @Test("Neutral gamepad snapshot releases all buttons and centers sticks")
+    func neutralGamepadSnapshot() {
+        let neutral = LunaInputCodec.GamepadSnapshot.neutral(deviceId: 0)
+        #expect(neutral.buttonsMask == 0)
+        #expect(neutral.leftTrigger == 0)
+        #expect(neutral.rightTrigger == 0)
+        #expect(neutral.thumbLX == 32767)
+        #expect(neutral.thumbLY == 32767)
+        #expect(neutral.thumbRX == 32767)
+        #expect(neutral.thumbRY == 32767)
     }
 }

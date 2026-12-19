@@ -23,8 +23,12 @@ final class LunaNativeStreamController {
     private(set) var state: State = .idle
     private(set) var activeRegion: String?
     private(set) var rttMs: Int?
+    private(set) var menuPressCount = 0
 
     let video = LunaVideoOutput()
+
+    /// 1.8s at the 8ms (125 Hz) input polling interval, matching GFN and Xbox overlay holds.
+    private static let overlayLongPressTicks = 225
 
     private let sessionAPI: LunaSessionAPI
     private let audioSessionCoordinator = CloudAudioSessionCoordinator()
@@ -36,6 +40,7 @@ final class LunaNativeStreamController {
     private var hapticsController: GCController?
     private var controllerHaptics: ControllerHaptics?
     private var packetNumber: UInt32 = 0
+    private var isInputPaused = false
 
     init(sessionAPI: LunaSessionAPI = LunaSessionAPI()) {
         self.sessionAPI = sessionAPI
@@ -66,6 +71,15 @@ final class LunaNativeStreamController {
         }
     }
 
+    func setInputPaused(_ paused: Bool) {
+        isInputPaused = paused
+        if paused {
+            rumbleTimeoutTask?.cancel()
+            rumbleTimeoutTask = nil
+            controllerHaptics?.stop()
+        }
+    }
+
     func stop() {
         launchTask?.cancel()
         launchTask = nil
@@ -85,6 +99,8 @@ final class LunaNativeStreamController {
         activeRegion = nil
         rttMs = nil
         packetNumber = 0
+        isInputPaused = false
+        menuPressCount = 0
         state = .idle
     }
 
@@ -272,6 +288,8 @@ final class LunaNativeStreamController {
             var wasConnected = false
             var lastSnapshot: LunaInputCodec.GamepadSnapshot?
             var ticksSinceLastSend = 0
+            var menuHoldTicks = 0
+            var menuHoldTriggered = false
 
             while !Task.isCancelled, let self, let rtc {
                 let pad = LunaGamepad.current()
@@ -283,9 +301,46 @@ final class LunaNativeStreamController {
                     )
                     wasConnected = isConnected
                     lastSnapshot = nil
+                    menuHoldTicks = 0
+                    menuHoldTriggered = false
+                }
+
+                if isInputPaused {
+                    menuHoldTicks = 0
+                    menuHoldTriggered = false
+                    if wasConnected {
+                        let neutral = LunaInputCodec.GamepadSnapshot.neutral(deviceId: 0)
+                        if lastSnapshot != neutral {
+                            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+                            packetNumber &+= 1
+                            _ = rtc.sendInput(
+                                LunaInputCodec.encodeGamepadEvent(
+                                    neutral,
+                                    packetNumber: packetNumber,
+                                    timestampMs: nowMs
+                                )
+                            )
+                            lastSnapshot = neutral
+                            ticksSinceLastSend = 0
+                        }
+                    }
+                    try? await Task.sleep(for: .milliseconds(isConnected ? 16 : 200))
+                    continue
                 }
 
                 if let pad {
+                    let menuPressed = pad.pressed.count > 9 && pad.pressed[9]
+                    if menuPressed {
+                        menuHoldTicks += 1
+                        if !menuHoldTriggered, menuHoldTicks >= Self.overlayLongPressTicks {
+                            menuHoldTriggered = true
+                            menuPressCount &+= 1
+                        }
+                    } else {
+                        menuHoldTicks = 0
+                        menuHoldTriggered = false
+                    }
+
                     let snapshot = LunaInputCodec.GamepadSnapshot.from(pad, deviceId: 0)
                     ticksSinceLastSend += 1
                     if snapshot != lastSnapshot || ticksSinceLastSend >= 120 {

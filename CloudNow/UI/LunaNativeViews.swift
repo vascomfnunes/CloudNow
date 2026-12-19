@@ -1,5 +1,6 @@
 import AVFoundation
 import AVKit
+import GameController
 import SwiftUI
 import UIKit
 
@@ -764,12 +765,28 @@ private struct LunaNativePlayerView: View {
     @State private var controller = LunaNativeStreamController()
     @State private var showOverlay = false
 
+    private var isStreaming: Bool {
+        if case .streaming = controller.state {
+            return true
+        }
+        return false
+    }
+
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            LunaVideoLayerView(layer: controller.video.layer)
-                .ignoresSafeArea()
+            LunaVideoLayerView(
+                layer: controller.video.layer,
+                isStreaming: isStreaming,
+                showsOverlay: showOverlay,
+                onMenuPress: {
+                    if isStreaming {
+                        showOverlay.toggle()
+                    }
+                }
+            )
+            .ignoresSafeArea()
 
             switch controller.state {
             case .idle, .connecting:
@@ -860,33 +877,154 @@ private struct LunaNativePlayerView: View {
             controller.start(detail: detail, session: session)
         }
         .onDisappear {
+            controller.setInputPaused(false)
             controller.stop()
         }
+        .onChange(of: controller.state) { _, _ in
+            showOverlay = false
+            controller.setInputPaused(false)
+        }
+        .onChange(of: showOverlay) { _, showing in
+            controller.setInputPaused(showing)
+        }
+        .onChange(of: controller.menuPressCount) { _, _ in
+            if isStreaming {
+                showOverlay.toggle()
+            }
+        }
         .onExitCommand {
-            if case .streaming = controller.state {
+            if isStreaming {
                 showOverlay.toggle()
             } else {
                 controller.stop()
                 onExit()
             }
         }
+        .onPlayPauseCommand {
+            if isStreaming {
+                showOverlay.toggle()
+            }
+        }
     }
 }
 
-private struct LunaVideoLayerView: UIViewRepresentable {
+nonisolated struct LunaVideoSurfaceInputRouting: Equatable, Sendable {
+    let controllerUserInteractionEnabled: Bool
+    let consumesRemoteMenuPresses: Bool
+
+    static func resolve(
+        isStreaming: Bool,
+        showsOverlay: Bool
+    ) -> Self {
+        let isActiveGameplay = isStreaming && !showsOverlay
+        return Self(
+            controllerUserInteractionEnabled: !isActiveGameplay,
+            consumesRemoteMenuPresses: isStreaming
+        )
+    }
+}
+
+/// GCEventViewController subclass hosting Luna's AVSampleBufferDisplayLayer.
+/// Disables `controllerUserInteractionEnabled` during active gameplay so the
+/// game controller's B/Circle button is delivered exclusively to the game
+/// instead of triggering tvOS back navigation / fullScreenCover dismissal.
+final class LunaStreamingViewController: GCEventViewController {
+    let videoHostView: LunaVideoHostUIView
+
+    init(displayLayer: AVSampleBufferDisplayLayer) {
+        videoHostView = LunaVideoHostUIView(displayLayer: displayLayer)
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func loadView() {
+        controllerUserInteractionEnabled = true
+        view = videoHostView
+    }
+}
+
+struct LunaVideoLayerView: UIViewControllerRepresentable {
     let layer: AVSampleBufferDisplayLayer
+    let isStreaming: Bool
+    let showsOverlay: Bool
+    let onMenuPress: () -> Void
 
-    func makeUIView(context _: Context) -> LunaVideoHostUIView {
-        LunaVideoHostUIView(displayLayer: layer)
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
     }
 
-    func updateUIView(_ uiView: LunaVideoHostUIView, context _: Context) {
-        uiView.attach(displayLayer: layer)
+    func makeUIViewController(context: Context) -> LunaStreamingViewController {
+        let controller = LunaStreamingViewController(displayLayer: layer)
+        controller.videoHostView.menuPressHandler = onMenuPress
+        context.coordinator.applyRouting(
+            to: controller,
+            isStreaming: isStreaming,
+            showsOverlay: showsOverlay
+        )
+        return controller
+    }
+
+    func updateUIViewController(_ uiViewController: LunaStreamingViewController, context: Context) {
+        uiViewController.videoHostView.attach(displayLayer: layer)
+        uiViewController.videoHostView.menuPressHandler = onMenuPress
+        context.coordinator.applyRouting(
+            to: uiViewController,
+            isStreaming: isStreaming,
+            showsOverlay: showsOverlay
+        )
+    }
+
+    static func dismantleUIViewController(_ uiViewController: LunaStreamingViewController, coordinator _: Coordinator) {
+        uiViewController.videoHostView.resignFirstResponder()
+        uiViewController.videoHostView.menuPressHandler = nil
+    }
+
+    final class Coordinator {
+        private var wasActiveGameplay = false
+
+        func applyRouting(
+            to controller: LunaStreamingViewController,
+            isStreaming: Bool,
+            showsOverlay: Bool
+        ) {
+            let routing = LunaVideoSurfaceInputRouting.resolve(
+                isStreaming: isStreaming,
+                showsOverlay: showsOverlay
+            )
+            let isActiveGameplay = isStreaming && !showsOverlay
+            controller.controllerUserInteractionEnabled = routing.controllerUserInteractionEnabled
+            controller.videoHostView.consumesRemoteMenuPresses = routing.consumesRemoteMenuPresses
+            controller.videoHostView.shouldBecomeFirstResponderOnWindowAttach = isActiveGameplay
+
+            if isActiveGameplay, !wasActiveGameplay {
+                let hostView = controller.videoHostView
+                Task { @MainActor [weak hostView] in
+                    await Task.yield()
+                    guard let hostView,
+                          hostView.window != nil,
+                          hostView.shouldBecomeFirstResponderOnWindowAttach
+                    else {
+                        return
+                    }
+                    hostView.becomeFirstResponder()
+                }
+            } else if !isActiveGameplay, wasActiveGameplay {
+                controller.videoHostView.resignFirstResponder()
+            }
+            wasActiveGameplay = isActiveGameplay
+        }
     }
 }
 
-private final class LunaVideoHostUIView: UIView {
+final class LunaVideoHostUIView: UIView {
     private var displayLayer: AVSampleBufferDisplayLayer?
+    var menuPressHandler: (() -> Void)?
+    var consumesRemoteMenuPresses = false
+    var shouldBecomeFirstResponderOnWindowAttach = false
 
     init(displayLayer: AVSampleBufferDisplayLayer) {
         super.init(frame: .zero)
@@ -897,6 +1035,42 @@ private final class LunaVideoHostUIView: UIView {
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    override var canBecomeFirstResponder: Bool {
+        true
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil, shouldBecomeFirstResponderOnWindowAttach {
+            becomeFirstResponder()
+        }
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        var handled = false
+        if consumesRemoteMenuPresses {
+            for press in presses where press.type == .menu || press.type == .playPause {
+                menuPressHandler?()
+                handled = true
+            }
+        }
+        if !handled {
+            super.pressesBegan(presses, with: event)
+        }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        var handled = false
+        if consumesRemoteMenuPresses {
+            for press in presses where press.type == .menu || press.type == .playPause {
+                handled = true
+            }
+        }
+        if !handled {
+            super.pressesEnded(presses, with: event)
+        }
     }
 
     func attach(displayLayer: AVSampleBufferDisplayLayer) {
