@@ -16,7 +16,7 @@ struct CloudServiceSelectionView: View {
                     secondaryForegroundColor: .secondary
                 )
 
-                HStack(spacing: 28) {
+                HStack(spacing: 24) {
                     ForEach(CloudGamingProvider.allCases) { provider in
                         let availability = providerCoordinator.capabilities(
                             for: provider
@@ -31,7 +31,7 @@ struct CloudServiceSelectionView: View {
                             )
                         }
                         .buttonStyle(.bordered)
-                        .tint(provider == .geForceNow ? .green : .blue)
+                        .tint(tintColor(for: provider))
                         .focused($focusedProvider, equals: provider)
                         .disabled(!availability.isSupported)
                         .accessibilityLabel(provider.displayName)
@@ -56,6 +56,17 @@ struct CloudServiceSelectionView: View {
 
     private var adaptiveBackgroundColor: Color {
         colorScheme == .dark ? .black : .white
+    }
+
+    private func tintColor(for provider: CloudGamingProvider) -> Color {
+        switch provider {
+        case .geForceNow:
+            .green
+        case .xboxCloudGaming:
+            .blue
+        case .amazonLuna:
+            .purple
+        }
     }
 }
 
@@ -164,7 +175,7 @@ private struct CloudServiceChoiceLabel: View {
             }
         }
         .foregroundStyle(isFocused ? .black : .primary)
-        .frame(width: 410, height: 150)
+        .frame(width: 360, height: 150)
         .contentShape(Rectangle())
     }
 }

@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "CloudNow Luna transport probe",
+  "version": "0.1",
+  "content_scripts": [{
+    "matches": ["https://luna.amazon.com/*", "https://luna.amazon.co.uk/*"],
+    "js": ["probe.js"],
+    "world": "MAIN",
+    "run_at": "document_start",
+    "all_frames": true
+  }]
+}

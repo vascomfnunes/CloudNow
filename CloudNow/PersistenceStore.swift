@@ -881,6 +881,16 @@ actor AppPersistenceStore {
             } catch {
                 credentialsRemoved = false
             }
+        case .amazonLuna:
+            preferences.keys()
+                .filter { $0.hasPrefix("luna.") }
+                .forEach(preferences.removeObject(forKey:))
+            do {
+                try KeychainCredentialStore(namespace: .amazonLuna).delete()
+                credentialsRemoved = true
+            } catch {
+                credentialsRemoved = false
+            }
         }
         return ProviderPersistentDataClearResult(
             provider: provider,

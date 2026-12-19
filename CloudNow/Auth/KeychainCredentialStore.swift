@@ -4,6 +4,7 @@ import Security
 nonisolated enum CloudCredentialNamespace: String, Sendable {
     case geForceNow = "gfn-auth-session"
     case xboxCloudGaming = "xbox-auth-session"
+    case amazonLuna = "luna-auth-session"
 }
 
 nonisolated struct KeychainCredentialStore: SecureCredentialStore {
@@ -75,7 +76,7 @@ nonisolated enum KeychainService {
             // Preserve the latest-main GFN Keychain contract and its existing
             // credential data. Namespace queries remain unchanged.
             kSecAttrAccessibleAfterFirstUnlock
-        case .xboxCloudGaming:
+        case .xboxCloudGaming, .amazonLuna:
             kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         }
     }

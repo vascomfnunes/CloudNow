@@ -1,0 +1,18 @@
+PRODUCT_BUNDLE_IDENTIFIER = local.cloudnow.LunaProbe
+PRODUCT_NAME = LunaProbe
+TARGETED_DEVICE_FAMILY = 3
+TVOS_DEPLOYMENT_TARGET = 17.0
+SWIFT_VERSION = 6.0
+SWIFT_OBJC_BRIDGING_HEADER = App/WebSurface.h
+CLANG_ENABLE_OBJC_ARC = YES
+GENERATE_INFOPLIST_FILE = YES
+INFOPLIST_KEY_UILaunchScreen_Generation = YES
+MARKETING_VERSION = 1.0
+CURRENT_PROJECT_VERSION = 1
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks
+EXCLUDED_ARCHS[sdk=appletvsimulator*] = x86_64
+ALWAYS_SEARCH_USER_PATHS = NO
+INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES
+INFOPLIST_KEY_NSMicrophoneUsageDescription = Optional voice chat while streaming games on Amazon Luna.
+INFOPLIST_KEY_NSLocalNetworkUsageDescription = Connects to game streaming servers over the local network.
+ASSETCATALOG_COMPILER_APPICON_NAME = App Icon & Top Shelf Image

@@ -4,6 +4,7 @@ import Observation
 nonisolated enum CloudGamingProvider: String, CaseIterable, Codable, Hashable, Identifiable, Sendable {
     case geForceNow = "geforce-now"
     case xboxCloudGaming = "xbox-cloud-gaming"
+    case amazonLuna = "amazon-luna"
 
     var id: String {
         rawValue
@@ -15,6 +16,8 @@ nonisolated enum CloudGamingProvider: String, CaseIterable, Codable, Hashable, I
             "GeForce NOW"
         case .xboxCloudGaming:
             "Xbox Cloud Gaming"
+        case .amazonLuna:
+            "Amazon Luna"
         }
     }
 
@@ -26,6 +29,8 @@ nonisolated enum CloudGamingProvider: String, CaseIterable, Codable, Hashable, I
             "GFN"
         case .xboxCloudGaming:
             "Xbox"
+        case .amazonLuna:
+            "Luna"
         }
     }
 
@@ -35,6 +40,8 @@ nonisolated enum CloudGamingProvider: String, CaseIterable, Codable, Hashable, I
             "sparkles.tv"
         case .xboxCloudGaming:
             "gamecontroller.fill"
+        case .amazonLuna:
+            "moon.stars.fill"
         }
     }
 }

@@ -13,6 +13,7 @@ struct CloudNowApp: App {
     @State private var authManager: AuthManager
     @State private var providerCoordinator: CloudGamingProviderCoordinator
     @State private var xboxAuthManager: XboxAuthManager
+    @State private var lunaAuthManager = LunaAuthManager()
     @State private var cloudSessionCoordinator = CloudSessionCoordinator()
     @State private var hasRestoredApplicationState = false
     private let xboxEnvironment: XboxCloudEnvironment
@@ -59,6 +60,7 @@ struct CloudNowApp: App {
                 capabilityProviders: [
                     GFNCapabilityAdapter(),
                     XboxCapabilityAdapter(environment: xboxEnvironment),
+                    LunaCapabilityAdapter(),
                 ],
                 initialSelection: usesUITestFixtures && !showsServiceChooserFixture
                     ? .geForceNow
@@ -86,6 +88,7 @@ struct CloudNowApp: App {
                 capabilityProviders: [
                     GFNCapabilityAdapter(),
                     XboxCapabilityAdapter(environment: xboxEnvironment),
+                    LunaCapabilityAdapter(),
                 ]
             )
             let xboxAuthManager = XboxAuthManager(
@@ -132,6 +135,7 @@ struct CloudNowApp: App {
                         .environment(authManager)
                         .environment(providerCoordinator)
                         .environment(xboxAuthManager)
+                        .environment(lunaAuthManager)
                         .environment(\.locale, L10n.localizationLocale)
                         .environment(\.colorScheme, uiTestColorScheme ?? .dark)
                     } else {
@@ -204,6 +208,8 @@ struct CloudNowApp: App {
                                 : nil
                         )
                     }
+                case .amazonLuna:
+                    LunaNativeRootView()
                 }
             } else {
                 CloudServiceSelectionView()
@@ -212,6 +218,7 @@ struct CloudNowApp: App {
         .environment(authManager)
         .environment(providerCoordinator)
         .environment(xboxAuthManager)
+        .environment(lunaAuthManager)
         .task {
             await restoreInitialProviderState()
         }
@@ -247,6 +254,8 @@ struct CloudNowApp: App {
             return authManager.startupPhase != .ready
         case .xboxCloudGaming:
             return xboxAuthManager.startupPhase != .ready
+        case .amazonLuna:
+            return lunaAuthManager.startupPhase != .ready
         case nil:
             return false
         }
@@ -261,6 +270,8 @@ struct CloudNowApp: App {
             await authManager.restorePersistedSession()
         case .xboxCloudGaming:
             await xboxAuthManager.restorePersistedSession()
+        case .amazonLuna:
+            await lunaAuthManager.restorePersistedSession()
         case nil where providerCoordinator.requiresLegacyGeForceNowMigration:
             await authManager.restorePersistedSession()
             guard !Task.isCancelled else { return }
@@ -295,6 +306,10 @@ struct CloudNowApp: App {
                 return
             }
             await xboxAuthManager.activateXboxCloudAccess()
+        case .amazonLuna:
+            authManager.deactivateForInactiveProvider()
+            await xboxAuthManager.deactivateForInactiveProvider()
+            await lunaAuthManager.restorePersistedSession()
         case nil:
             authManager.deactivateForInactiveProvider()
             await xboxAuthManager.deactivateForInactiveProvider()
@@ -473,6 +488,8 @@ private struct AuthRestorationView: View {
                         } else {
                             XboxLoginView(fallbackProvider: .geForceNow)
                         }
+                    case .amazonLuna:
+                        LunaNativeRootView()
                     case nil:
                         CloudServiceSelectionView()
                     }
@@ -492,6 +509,9 @@ private struct AuthRestorationView: View {
                 case .xboxCloudGaming:
                     authManager.deactivateForInactiveProvider()
                     await xboxAuthManager.activateXboxCloudAccess()
+                case .amazonLuna:
+                    authManager.deactivateForInactiveProvider()
+                    await xboxAuthManager.deactivateForInactiveProvider()
                 case nil:
                     authManager.deactivateForInactiveProvider()
                     await xboxAuthManager.deactivateForInactiveProvider()

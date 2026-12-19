@@ -105,6 +105,20 @@ actor AppDataManager {
                     Self.xboxOwnedCacheArtifacts
                 )
             )
+        case .amazonLuna:
+            do {
+                try await LunaCatalogCache.shared.clear()
+            } catch {
+                failures.append("LunaCatalog")
+                log.error(
+                    "Unable to clear Luna catalog cache: \(error, privacy: .private)"
+                )
+            }
+            await failures.append(
+                contentsOf: AppPersistenceStore.shared.clearCachedData(
+                    for: provider
+                )
+            )
         }
         await clearSharedArtworkAndURLResponses(for: .provider(provider))
 
